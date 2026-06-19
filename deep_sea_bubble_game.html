@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deep Sea</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #010d18;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+  #game-wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #010d18;
+  }
+  canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* ── Screens ── */
+  .screen {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #010d18;
+    z-index: 30;
+    transition: opacity 0.8s ease;
+  }
+  .screen.hidden { opacity: 0; pointer-events: none; }
+
+  #start-screen .title {
+    font-size: clamp(22px, 4vw, 42px);
+    letter-spacing: 0.4em;
+    color: #9fe1cb;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  #start-screen .subtitle {
+    font-size: clamp(10px, 1.5vw, 13px);
+    color: #5dcaa5;
+    letter-spacing: 0.15em;
+    opacity: 0.7;
+    text-align: center;
+    line-height: 2;
+    margin-bottom: 48px;
+  }
+
+  .btn {
+    background: transparent;
+    border: 1px solid #5dcaa5;
+    color: #9fe1cb;
+    font-family: 'Courier New', monospace;
+    font-size: clamp(10px, 1.2vw, 12px);
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    padding: 10px 32px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+  .btn:hover { background: #5dcaa5; color: #010d18; }
+
+  /* ambient dots on start screen */
+  .dots { color: #1d9e75; font-size: 11px; letter-spacing: 4px; margin-bottom: 32px; opacity: 0.5; }
+
+  /* ── Dialog ── */
+  #dialog-box {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(1, 13, 24, 0.92);
+    border-top: 1px solid #1d9e75;
+    padding: 18px 24px 16px;
+    display: none;
+    z-index: 20;
+    backdrop-filter: blur(2px);
+  }
+  #dialog-name {
+    font-size: 10px;
+    color: #5dcaa5;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    opacity: 0.8;
+  }
+  #dialog-text {
+    font-size: clamp(12px, 1.8vw, 14px);
+    color: #cdeee5;
+    line-height: 1.7;
+    min-height: 42px;
+  }
+  #dialog-hint {
+    font-size: 10px;
+    color: #5dcaa5;
+    letter-spacing: 0.2em;
+    margin-top: 10px;
+    opacity: 0;
+    animation: fadeHint 0.5s 0.6s forwards;
+    text-align: right;
+  }
+  @keyframes fadeHint { to { opacity: 0.5; } }
+  @keyframes blink { 0%,100%{opacity:.3} 50%{opacity:.8} }
+  #dialog-hint span { animation: blink 1.4s infinite; }
+
+  /* ── HUD ── */
+  #hud {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #hud-title {
+    font-size: 10px; letter-spacing: 0.3em;
+    color: #5dcaa5; opacity: 0.5;
+    text-transform: uppercase;
+  }
+  #hud-depth {
+    font-size: 10px; letter-spacing: 0.2em;
+    color: #5dcaa5; opacity: 0.5;
+  }
+  #depth-bar {
+    position: absolute;
+    right: 12px; top: 48px; bottom: 48px;
+    width: 2px;
+    background: rgba(93,202,165,0.08);
+    z-index: 10;
+  }
+  #depth-fill {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    background: #1d9e75;
+    height: 0%;
+    transition: height 0.4s;
+    opacity: 0.6;
+  }
+  #creatures-hud {
+    position: absolute;
+    left: 12px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 5px;
+    z-index: 10; pointer-events: none;
+  }
+  .c-dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    border: 1px solid #1d9e75;
+    opacity: 0.3; transition: opacity 0.4s, background 0.4s;
+  }
+  .c-dot.met { background: #5dcaa5; opacity: 0.8; }
+
+  #controls-hint {
+    position: absolute; bottom: 14px; right: 20px;
+    font-size: 9px; color: #5dcaa5; opacity: 0.25;
+    letter-spacing: 0.15em;
+    pointer-events: none; z-index: 10;
+  }
+
+  /* ── End screen ── */
+  #end-screen .end-title {
+    font-size: clamp(14px, 2.5vw, 22px);
+    color: #9fe1cb; letter-spacing: 0.3em;
+    text-transform: uppercase; margin-bottom: 20px;
+  }
+  #end-screen .end-msg {
+    font-size: clamp(11px, 1.5vw, 13px);
+    color: #5dcaa5; opacity: 0.7;
+    letter-spacing: 0.1em; line-height: 2.2;
+    text-align: center; margin-bottom: 40px;
+    white-space: pre-line;
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="c"></canvas>
+
+  <!-- HUD -->
+  <div id="hud">
+    <span id="hud-title">~ deep sea ~</span>
+    <span id="hud-depth">surface</span>
+  </div>
+  <div id="depth-bar"><div id="depth-fill"></div></div>
+  <div id="creatures-hud"></div>
+  <div id="controls-hint">arrow keys · wasd</div>
+
+  <!-- Dialog -->
+  <div id="dialog-box">
+    <div id="dialog-name"></div>
+    <div id="dialog-text"></div>
+    <div id="dialog-hint"><span>space / click to continue</span></div>
+  </div>
+
+  <!-- Start screen -->
+  <div class="screen" id="start-screen">
+    <div class="title">Deep Sea</div>
+    <div class="dots">· · · · · · · · · · · · · · ·</div>
+    <div class="subtitle">float along, little bubble<br>and learn from those around you</div>
+    <button class="btn" id="start-btn">begin</button>
+  </div>
+
+  <!-- End screen -->
+  <div class="screen hidden" id="end-screen">
+    <div class="end-title">~ you surfaced ~</div>
+    <div class="end-msg" id="end-msg"></div>
+    <button class="btn" id="restart-btn">descend again</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H, SCALE;
+function resize() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const aspect = 4/3;
+  if (vw / vh > aspect) { H = vh; W = Math.floor(H * aspect); }
+  else { W = vw; H = Math.floor(W / aspect); }
+  SCALE = Math.max(1, Math.floor(Math.min(W, H) / 200));
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+}
+resize();
+window.addEventListener('resize', () => { resize(); });
+
+const P = () => SCALE; // pixel unit
+
+function rand(a,b){ return a+Math.random()*(b-a); }
+
+const WORLD_H = 5000;
+
+const creatures = [
+  { id:'clownfish', name:'clownfish', color:'#ef9f27', color2:'#fff4e0',
+    size:4, speed:0.55, dialog:[
+      "Oh! A bubble! I haven't seen one of you in ages.",
+      "I used to live near the surface, before the currents shifted.",
+      "Now I drift down here, still looking for the right anemone.",
+      "Do you ever feel like you're searching for something you can't name?"
+    ]},
+  { id:'jellyfish', name:'moon jellyfish', color:'#afa9ec', color2:'#cecbf6',
+    size:6, speed:0.25, dialog:[
+      "We drift. That is all we do.",
+      "No eyes. No brain. Just feeling the current.",
+      "People think that sounds sad. I think it sounds... peaceful.",
+      "You're a bubble. You understand drifting, don't you?"
+    ]},
+  { id:'anglerfish', name:'anglerfish', color:'#71240e', color2:'#993c1d',
+    size:5, speed:0.4, dialog:[
+      "Don't be afraid of the dark down here.",
+      "I carry my own light. Always have.",
+      "The deep sea taught me that.",
+      "What light do you carry, little bubble?"
+    ]},
+  { id:'whale', name:'blue whale', color:'#185fa5', color2:'#378add',
+    size:13, speed:0.18, dialog:[
+      "I have been singing the same song for forty years.",
+      "My voice travels thousands of miles through the water.",
+      "And yet... I'm still not sure anyone is listening.",
+      "But I keep singing. That's the thing about songs."
+    ]},
+  { id:'crab', name:'hermit crab', color:'#ba7517', color2:'#ef9f27',
+    size:4, speed:0.45, dialog:[
+      "I've moved shells seventeen times.",
+      "Each time I thought the next one would finally fit.",
+      "This one is... close. Maybe.",
+      "What does home feel like to a bubble, I wonder?"
+    ]},
+  { id:'seahorse', name:'seahorse', color:'#d4537e', color2:'#f4c0d1',
+    size:4, speed:0.3, dialog:[
+      "The current took my partner three seasons ago.",
+      "I still swim the same route we used to share.",
+      "Grief that becomes habit — isn't that strange?",
+      "You look like you're going somewhere. That's good."
+    ]},
+  { id:'turtle', name:'sea turtle', color:'#0f6e56', color2:'#1d9e75',
+    size:8, speed:0.22, dialog:[
+      "I am eighty-three years old.",
+      "I have seen the coral bleach and come back. Mostly.",
+      "The ocean remembers everything, even when we forget.",
+      "Swim slow. There's no rush to reach the bottom."
+    ]},
+];
+
+let state;
+function initState() {
+  state = {
+    running: false,
+    player: { x: W/2, y: H*0.25, vx:0, vy:0 },
+    cam: { y: 0 },
+    entities: [],
+    particles: [],
+    seaweeds: [],
+    floatingBubbles: [],
+    keys: {},
+    dialog: null, dialogPage: 0,
+    frame: 0,
+    metCreatures: new Set(),
+    finished: false,
+  };
+
+  // particles
+  for (let i=0; i<120; i++) state.particles.push({
+    x: rand(0,W), y: rand(0,WORLD_H),
+    r: rand(0.4,1.8), speed: rand(0.08,0.35),
+    alpha: rand(0.08,0.35), ph: rand(0,Math.PI*2)
+  });
+
+  // seaweeds near bottom
+  for (let i=0; i<28; i++) state.seaweeds.push({
+    x: rand(0,W), y: WORLD_H - rand(0,80),
+    h: rand(24,70), segs: Math.floor(rand(5,11)),
+    ph: rand(0,Math.PI*2),
+    color: Math.random()>0.45 ? '#085041' : '#0f6e56'
+  });
+
+  // entities
+  const shuffled = [...creatures].sort(()=>Math.random()-0.5);
+  shuffled.forEach((c,i) => {
+    let yPos = WORLD_H * (0.06 + i*0.12 + rand(0,0.05));
+    state.entities.push({
+      ...c,
+      x: rand(W*0.12, W*0.88),
+      y: Math.min(yPos, WORLD_H-100),
+      vx: (Math.random()-0.5)*c.speed,
+      vy: (Math.random()-0.5)*c.speed*0.3,
+      ph: rand(0,Math.PI*2),
+      talked: false,
+    });
+  });
+
+  // creature dots HUD
+  const hudEl = document.getElementById('creatures-hud');
+  hudEl.innerHTML = '';
+  creatures.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'c-dot'; d.id = 'dot-'+c.id;
+    hudEl.appendChild(d);
+  });
+}
+
+// ── Drawing helpers ──
+
+function px(v) { return Math.round(v) * P(); }
+
+function fillRect(x,y,w,h,col) {
+  ctx.fillStyle = col;
+  ctx.fillRect(px(x), px(y), w*P(), h*P());
+}
+
+function circle(cx,cy,r,col,alpha=1) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(px(cx)+P()/2, px(cy)+P()/2, r*P(), 0, Math.PI*2);
+  ctx.fill(); ctx.restore();
+}
+
+function strokeCircle(cx,cy,r,col,lw=1,alpha=1) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.strokeStyle = col; ctx.lineWidth = lw*P();
+  ctx.beginPath();
+  ctx.arc(px(cx)+P()/2, px(cy)+P()/2, r*P(), 0, Math.PI*2);
+  ctx.stroke(); ctx.restore();
+}
+
+function getDepthRatio() {
+  return Math.min(1, state.player.y / (WORLD_H - H));
+}
+
+function getBg(ratio) {
+  const a=[2,26,46], b=[1,5,12];
+  return `rgb(${Math.round(a[0]+(b[0]-a[0])*ratio)},${Math.round(a[1]+(b[1]-a[1])*ratio)},${Math.round(a[2]+(b[2]-a[2])*ratio)})`;
+}
+
+function ws(wx,wy) { return { x: wx, y: wy - state.cam.y }; }
+
+// ── Draw bubble (player) ──
+function drawPlayerBubble(sx,sy) {
+  const r = 4;
+  strokeCircle(sx,sy,r,'#9fe1cb',1,0.9);
+  strokeCircle(sx,sy,r-0.5,'rgba(159,225,203,0.15)',0.5);
+  circle(sx-r*0.25, sy-r*0.3, 0.8, '#e1f5ee', 0.7);
+  circle(sx-r*0.1, sy-r*0.5, 0.4, '#e1f5ee', 0.4);
+}
+
+// ── Draw creatures (pixel art style) ──
+function drawCreature(e, sx, sy) {
+  const f = state.frame, ph = e.ph;
+  const bob = Math.sin(f*0.03+ph)*1.5;
+  const y = sy + bob;
+  const s = e.size;
+  ctx.save();
+
+  if (e.id === 'clownfish') {
+    // body
+    for(let dx=-s;dx<=s;dx++) for(let dy=-Math.floor(s*0.55);dy<=Math.floor(s*0.55);dy++)
+      if(dx*dx/(s*s)+dy*dy/((s*0.55)*(s*0.55))<1) fillRect(sx+dx,y+dy,1,1,e.color);
+    // white stripes
+    for(let dy=-Math.floor(s*0.55)+1;dy<=Math.floor(s*0.55)-1;dy++) {
+      fillRect(sx-1,y+dy,2,1,e.color2);
+    }
+    fillRect(sx-1,y-1,2,2,e.color2);
+    // eye
+    fillRect(sx+Math.floor(s*0.5)-1,y-1,1,1,'#000');
+    // tail
+    fillRect(sx-s-1,y-2,1,4,e.color);
+    fillRect(sx-s-2,y-3,1,6,e.color);
+
+  } else if (e.id === 'jellyfish') {
+    // bell
+    for(let dx=-s;dx<=s;dx++) for(let dy=-s;dy<=0;dy++)
+      if(dx*dx+dy*dy<s*s) fillRect(sx+dx,y+dy,1,1,e.color);
+    // inner lighter
+    ctx.globalAlpha=0.45;
+    for(let dx=-s+2;dx<=s-2;dx++) for(let dy=-s+2;dy<=-2;dy++)
+      if(dx*dx+dy*dy<(s-2)*(s-2)) fillRect(sx+dx,y+dy,1,1,e.color2);
+    ctx.globalAlpha=1;
+    // tentacles
+    for(let i=-3;i<=3;i+=2) {
+      for(let j=0;j<4+Math.floor(Math.abs(i));j++)
+        fillRect(sx+i+Math.sin(f*0.04+ph+i)*0.8,y+1+j,1,1,e.color);
+    }
+
+  } else if (e.id === 'anglerfish') {
+    // body
+    for(let dx=-s;dx<=s;dx++) for(let dy=-Math.floor(s*0.65);dy<=Math.floor(s*0.65);dy++)
+      if(dx*dx/(s*s)+dy*dy/((s*0.65)*(s*0.65))<1) fillRect(sx+dx,y+dy,1,1,e.color);
+    // jaw
+    for(let dx=-s+1;dx<=s-2;dx++) fillRect(sx+dx,y+Math.floor(s*0.5),1,2,e.color2);
+    for(let i=0;i<4;i++) fillRect(sx-s+1+i*Math.floor((s*2-2)/3),y+Math.floor(s*0.5)+1,1,2,'#cdeee5');
+    // eye
+    fillRect(sx-2,y-2,3,3,'#fff');
+    fillRect(sx-1,y-1,1,1,'#000');
+    // lure
+    ctx.globalAlpha=0.8+0.2*Math.sin(f*0.1+ph);
+    fillRect(sx+1,y-s-3,1,s,'#9fe1cb');
+    circle(sx+1,y-s-4,1,'#e1f5ee',0.9);
+    ctx.globalAlpha=1;
+
+  } else if (e.id === 'whale') {
+    // body
+    for(let dx=-s;dx<=s;dx++) for(let dy=-Math.floor(s*0.42);dy<=Math.floor(s*0.42);dy++)
+      if(dx*dx/(s*s)+dy*dy/((s*0.42)*(s*0.42))<1) fillRect(sx+dx,y+dy,1,1,e.color);
+    // belly
+    for(let dx=-s+2;dx<=s-4;dx++) for(let dy=0;dy<=Math.floor(s*0.3);dy++)
+      if(dx*dx/((s-2)*(s-2))+dy*dy/((s*0.3)*(s*0.3))<1) fillRect(sx+dx,y+dy,1,1,e.color2);
+    // tail
+    fillRect(sx+s,y-3,3,3,e.color);
+    fillRect(sx+s,y+1,3,3,e.color);
+    fillRect(sx+s+2,y-4,2,2,e.color);
+    fillRect(sx+s+2,y+3,2,2,e.color);
+    // dorsal fin
+    fillRect(sx-2,y-Math.floor(s*0.42)-3,4,4,e.color);
+    fillRect(sx-1,y-Math.floor(s*0.42)-5,2,3,e.color);
+    // eye
+    fillRect(sx-4,y-2,2,2,'#fff');
+    fillRect(sx-4,y-2,1,1,'#000');
+
+  } else if (e.id === 'crab') {
+    // shell
+    for(let dx=-s;dx<=s;dx++) for(let dy=-Math.floor(s*0.55);dy<=Math.floor(s*0.55);dy++)
+      if(dx*dx/(s*s)+dy*dy/((s*0.55)*(s*0.55))<1) fillRect(sx+dx,y+dy,1,1,e.color);
+    // legs (3 each side)
+    [-1,1].forEach(dir => {
+      for(let j=0;j<3;j++) {
+        fillRect(sx+dir*(s+j),y-1+j,1+j*0.5,1,e.color2);
+      }
+    });
+    // claws
+    fillRect(sx-s-3,y-s+1,2,3,e.color2);
+    fillRect(sx-s-5,y-s,2,2,e.color);
+    fillRect(sx+s+1,y-s+1,2,3,e.color2);
+    fillRect(sx+s+3,y-s,2,2,e.color);
+    // eyes
+    fillRect(sx-2,y-Math.floor(s*0.55)-2,2,2,'#000');
+    fillRect(sx+1,y-Math.floor(s*0.55)-2,2,2,'#000');
+    fillRect(sx-2,y-Math.floor(s*0.55)-2,1,1,'#fff');
+    fillRect(sx+1,y-Math.floor(s*0.55)-2,1,1,'#fff');
+
+  } else if (e.id === 'seahorse') {
+    // body segments
+    for(let dy=0;dy<=s*2;dy++) {
+      const w = Math.max(1,Math.round((1-dy/(s*2))*s*0.5+1));
+      fillRect(sx-w, y+dy-s, w*2, 1, dy%2===0?e.color:e.color2);
+    }
+    // head
+    fillRect(sx-2,y-s-2,4,3,e.color);
+    fillRect(sx+1,y-s-4,3,2,e.color2); // snout
+    // dorsal fin
+    fillRect(sx+2,y-s+1,3,5,e.color2);
+    // eye
+    fillRect(sx-1,y-s-1,1,1,'#000');
+    // tail curl
+    fillRect(sx+1,y+s+1,3,1,e.color);
+    fillRect(sx+3,y+s+2,2,2,e.color);
+
+  } else if (e.id === 'turtle') {
+    // shell
+    for(let dx=-s;dx<=s;dx++) for(let dy=-Math.floor(s*0.6);dy<=Math.floor(s*0.6);dy++)
+      if(dx*dx/(s*s)+dy*dy/((s*0.6)*(s*0.6))<1) fillRect(sx+dx,y+dy,1,1,e.color);
+    // shell pattern
+    fillRect(sx-2,y-1,5,2,e.color2);
+    fillRect(sx-1,y-3,3,2,e.color2);
+    fillRect(sx-1,y+1,3,2,e.color2);
+    // flippers
+    fillRect(sx-s-3,y-3,4,3,e.color);
+    fillRect(sx+s-1,y-3,4,3,e.color);
+    fillRect(sx-3,y+Math.floor(s*0.5),3,3,e.color);
+    fillRect(sx+1,y+Math.floor(s*0.5),3,3,e.color);
+    // head
+    fillRect(sx-2,y-Math.floor(s*0.6)-3,4,4,e.color);
+    fillRect(sx-1,y-Math.floor(s*0.6)-3,1,1,'#000');
+    fillRect(sx+1,y-Math.floor(s*0.6)-3,1,1,'#000');
+  }
+
+  // glowing indicator if not talked
+  if (!e.talked) {
+    const pulse = 0.4+0.6*Math.sin(f*0.07+ph);
+    strokeCircle(sx, y-s-5, 2, '#9fe1cb', 1, pulse*0.7);
+    circle(sx, y-s-5, 0.5, '#e1f5ee', pulse*0.9);
+  }
+  ctx.restore();
+}
+
+// ── Render ──
+function render() {
+  const ratio = getDepthRatio();
+  ctx.fillStyle = getBg(ratio);
+  ctx.fillRect(0,0,W,H);
+
+  // light rays near surface
+  const rayAlpha = Math.max(0, 0.18 - ratio*0.18);
+  if (rayAlpha > 0.005) {
+    ctx.save();
+    for(let i=0;i<6;i++) {
+      const lx = (80+i*110+Math.sin(state.frame*0.008+i)*18);
+      const grd = ctx.createLinearGradient(lx,0,lx+24,H*0.5);
+      grd.addColorStop(0,`rgba(93,202,165,${rayAlpha})`);
+      grd.addColorStop(1,'rgba(93,202,165,0)');
+      ctx.fillStyle=grd; ctx.fillRect(lx,0,28,H*0.5);
+    }
+    ctx.restore();
+  }
+
+  // ambient particles
+  state.particles.forEach(p => {
+    p.y -= p.speed;
+    if (p.y < state.cam.y-10) p.y = state.cam.y + WORLD_H;
+    const s = ws(p.x,p.y);
+    if (s.y>=0 && s.y<=H) {
+      ctx.fillStyle='#1d9e75';
+      ctx.globalAlpha = p.alpha*(0.5+0.5*Math.sin(state.frame*0.04+p.ph));
+      const px2 = Math.round(s.x/P())*P(), py2 = Math.round(s.y/P())*P();
+      ctx.fillRect(px2,py2,P(),P());
+      ctx.globalAlpha=1;
+    }
+  });
+
+  // seaweeds
+  state.seaweeds.forEach(sw => {
+    const s = ws(sw.x,sw.y);
+    if (s.y < -sw.h*2 || s.y > H+20) return;
+    ctx.fillStyle = sw.color;
+    for(let i=0;i<sw.segs;i++){
+      const t=i/sw.segs;
+      const wave=Math.sin(state.frame*0.018+sw.ph+t*3)*2;
+      const x2=Math.round((s.x/P()+wave))*P();
+      const y2=Math.round(((s.y-i*sw.h/sw.segs)/P()))*P();
+      ctx.fillRect(x2,y2,P()*2,P()*2);
+    }
+  });
+
+  // ambient float-up bubbles
+  if (state.frame%18===0 && Math.random()>0.4) {
+    state.floatingBubbles.push({ x:rand(0,W/P()), y:H/P()+4, r:rand(0.5,1.8), spd:rand(0.25,0.65), al:rand(0.08,0.28) });
+  }
+  state.floatingBubbles = state.floatingBubbles.filter(b=>b.y>-5);
+  state.floatingBubbles.forEach(b=>{
+    b.y -= b.spd; b.x += Math.sin(state.frame*0.04+b.x)*0.15;
+    strokeCircle(b.x,b.y,b.r,'#5dcaa5',0.5,b.al);
+  });
+
+  // entities
+  state.entities.forEach(e => {
+    e.x += e.vx + Math.sin(state.frame*0.018+e.ph)*0.18;
+    e.y += e.vy + Math.cos(state.frame*0.014+e.ph*1.3)*0.08;
+    if(e.x<e.size*2) e.vx=Math.abs(e.vx);
+    if(e.x>W-e.size*2) e.vx=-Math.abs(e.vx);
+    if(e.y<100) e.vy=Math.abs(e.vy);
+    if(e.y>WORLD_H-100) e.vy=-Math.abs(e.vy);
+    const s=ws(e.x,e.y);
+    if(s.y>=-30&&s.y<=H+30) drawCreature(e,Math.round(s.x/P()),Math.round(s.y/P()));
+  });
+
+  // player bubble
+  const px2=Math.round(state.player.x/P());
+  const py2=Math.round((state.player.y-state.cam.y)/P());
+  drawPlayerBubble(px2,py2);
+
+  // depth HUD
+  const depthM=Math.floor(state.player.y/8);
+  document.getElementById('hud-depth').textContent = depthM<5 ? 'surface' : depthM+'m';
+  document.getElementById('depth-fill').style.height = (getDepthRatio()*100)+'%';
+}
+
+// ── Update ──
+function update() {
+  if (!state.running || state.dialog || state.finished) return;
+  state.frame++;
+
+  const spd=1.4;
+  if(state.keys['ArrowLeft']||state.keys['a']) state.player.vx-=0.28;
+  if(state.keys['ArrowRight']||state.keys['d']) state.player.vx+=0.28;
+  if(state.keys['ArrowUp']||state.keys['w']) state.player.vy-=0.28;
+  if(state.keys['ArrowDown']||state.keys['s']) state.player.vy+=0.28;
+  state.player.vy+=0.06;
+  state.player.vx*=0.89; state.player.vy*=0.89;
+  state.player.vx=Math.max(-spd,Math.min(spd,state.player.vx));
+  state.player.vy=Math.max(-spd*0.7,Math.min(spd*1.4,state.player.vy));
+  state.player.x+=state.player.vx; state.player.y+=state.player.vy;
+  state.player.x=Math.max(10,Math.min(W-10,state.player.x));
+  state.player.y=Math.max(20,Math.min(WORLD_H-20,state.player.y));
+
+  const targetCam=state.player.y-H*0.38;
+  state.cam.y+=(Math.max(0,targetCam)-state.cam.y)*0.09;
+
+  // collision with creatures
+  state.entities.forEach(e => {
+    if(e.talked) return;
+    const s=ws(e.x,e.y);
+    const dx=s.x-state.player.x, dy=s.y-(state.player.y-state.cam.y);
+    if(Math.sqrt(dx*dx+dy*dy)<(e.size+5)*P()) startDialog(e);
+  });
+
+  // ending condition
+  if(state.metCreatures.size>=creatures.length && state.player.y>WORLD_H-200) {
+    triggerEnd(); return;
+  }
+}
+
+function startDialog(e) {
+  state.dialog=e; state.dialogPage=0;
+  showDialog();
+}
+
+function showDialog() {
+  const box=document.getElementById('dialog-box');
+  const e=state.dialog;
+  box.style.display='block';
+  document.getElementById('dialog-name').textContent=e.name;
+  document.getElementById('dialog-text').textContent=e.dialog[state.dialogPage];
+  // reset hint animation
+  const hint=document.getElementById('dialog-hint');
+  hint.style.opacity=0; hint.style.animation='none';
+  void hint.offsetWidth;
+  hint.style.animation='fadeHint 0.5s 0.6s forwards';
+}
+
+function advanceDialog() {
+  if(!state.dialog) return;
+  state.dialogPage++;
+  if(state.dialogPage>=state.dialog.dialog.length) {
+    state.dialog.talked=true;
+    state.metCreatures.add(state.dialog.id);
+    document.getElementById('dot-'+state.dialog.id).classList.add('met');
+    state.dialog=null;
+    document.getElementById('dialog-box').style.display='none';
+  } else {
+    showDialog();
+  }
+}
+
+function triggerEnd() {
+  state.finished=true; state.running=false;
+  const talked=state.metCreatures.size;
+  document.getElementById('end-msg').textContent =
+    `you reached the bottom of the sea\nyou met ${talked} of ${creatures.length} creatures\n${talked===creatures.length ? 'you heard every story' : 'some stories remain untold'}`;
+  document.getElementById('end-screen').classList.remove('hidden');
+}
+
+// ── Loop ──
+let lastT=0;
+function loop(t) {
+  const dt=Math.min(t-lastT,50); lastT=t;
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ── Input ──
+document.addEventListener('keydown', e => {
+  state.keys[e.key]=true;
+  if((e.key===' '||e.key==='Enter') && state.dialog) { e.preventDefault(); advanceDialog(); }
+});
+document.addEventListener('keyup', e => { state.keys[e.key]=false; });
+
+let _tx=0,_ty=0;
+canvas.addEventListener('touchstart', e => { _tx=e.touches[0].clientX; _ty=e.touches[0].clientY; e.preventDefault(); },{passive:false});
+canvas.addEventListener('touchmove', e => {
+  if(!state.running||state.dialog) return;
+  state.player.vx+=(e.touches[0].clientX-_tx)*0.06;
+  state.player.vy+=(e.touches[0].clientY-_ty)*0.06;
+  _tx=e.touches[0].clientX; _ty=e.touches[0].clientY; e.preventDefault();
+},{passive:false});
+canvas.addEventListener('click', ()=>{ if(state.dialog) advanceDialog(); });
+document.getElementById('dialog-box').addEventListener('click', advanceDialog);
+
+document.getElementById('start-btn').addEventListener('click', ()=>{
+  const ss=document.getElementById('start-screen');
+  ss.classList.add('hidden');
+  setTimeout(()=>{ ss.style.display='none'; },800);
+  initState(); state.running=true;
+  requestAnimationFrame(loop);
+});
+
+document.getElementById('restart-btn').addEventListener('click', ()=>{
+  const es=document.getElementById('end-screen');
+  es.classList.add('hidden');
+  setTimeout(()=>{ initState(); state.running=true; },400);
+});
+
+// init state so canvas renders something
+initState();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
